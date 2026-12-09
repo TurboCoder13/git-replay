@@ -43,6 +43,8 @@ jobs:
       # the CodeQL bundle CDN, so no extra allowed-endpoints are required.
       egress-preset: github-tooling
     permissions:
+      # read: required by reusable-codeql since lgtm-ci v0.119
+      actions: read
       # read: checkout repository for CodeQL analysis
       contents: read
       # write: upload CodeQL findings to the Security tab

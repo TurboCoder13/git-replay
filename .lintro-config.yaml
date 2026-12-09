@@ -74,6 +74,12 @@ tools:
     enabled: true
   pydoclint:
     enabled: true
+  # pylint became a default-on tool in newer lintro images. The Docker image has
+  # no project dev dependencies, so import checks on tests/ fail there (26 E0401),
+  # and the rest are design-metric warnings never gated before this catch-up.
+  # Re-enable once a [tool.pylint] baseline exists (as py-lintro keeps).
+  pylint:
+    enabled: false
   pytest:
     enabled: true
   gitleaks:

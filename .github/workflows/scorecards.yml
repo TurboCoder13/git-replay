@@ -45,6 +45,8 @@ jobs:
         ossf.github.io:443
         www.bestpractices.dev:443
     permissions:
+      # read: required by reusable-scorecards since lgtm-ci v0.119
+      actions: read
       # read: checkout repository for OpenSSF Scorecard analysis
       contents: read
       # write: upload scorecard results to the Security tab

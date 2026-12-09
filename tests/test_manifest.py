@@ -38,7 +38,7 @@ def test_load_manifest_missing_returns_empty(tmp_path: Path) -> None:
 
 
 def test_load_manifest_malformed_returns_empty(tmp_path: Path) -> None:
-    """Unparseable manifest content yields an empty mapping, not an error."""
+    """Unparsable manifest content yields an empty mapping, not an error."""
     (tmp_path / MANIFEST_NAME).write_text("{not json", encoding="utf-8")
 
     assert_that(load_manifest(tmp_path)).is_empty()

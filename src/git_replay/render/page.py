@@ -30,7 +30,9 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, tzinfo
+from typing import NamedTuple
 
 from git_replay.aggregate import (
     Bucket,
@@ -42,6 +44,7 @@ from git_replay.aggregate import (
 )
 from git_replay.model import Commit
 from git_replay.render import heatmap_svg
+from git_replay.render._bars import occupied, peak_churn_root
 from git_replay.render.palette import lerp
 
 _N_BUCKETS = 240
@@ -331,14 +334,10 @@ def _bars_svg(buckets: list[Bucket]) -> str:
     Returns:
         The concatenated ``<rect class="rb">`` markup for the inline replay SVG.
     """
-    max_churn = (
-        max((math.sqrt(b.ins + b.dels) for b in buckets if b.count), default=0.0) or 1.0
-    )
+    max_churn = peak_churn_root(buckets)
     slot = _SVG_WIDTH / _N_BUCKETS
     rects: list[str] = []
-    for index, bucket in enumerate(buckets):
-        if not bucket.count:
-            continue
+    for index, bucket in occupied(buckets):
         height = _bar_height(churn=bucket.ins + bucket.dels, max_churn=max_churn)
         fill = _bar_fill(ins=bucket.ins, dels=bucket.dels)
         title = f"{bucket.count} commits · +{bucket.ins} −{bucket.dels}"
@@ -412,21 +411,10 @@ def _peak_week(commits: list[Commit], tz: tzinfo) -> int:
     return max(weekly.values())
 
 
-def _script(
-    *,
-    buckets: list[Bucket],
-    ticker: list[list[object]],
-    repo_buckets: list[list[int]],
-    repo_totals: list[int],
-    start: int,
-    span_ms: int,
-    total: int,
-    total_ins: int,
-    max_repo: int,
-) -> str:
-    """Build the inline ``<script>`` driving the coordinated replay animation.
+class _ReplayData(NamedTuple):
+    """The aggregated data baked into the replay ``<script>``.
 
-    Args:
+    Attributes:
         buckets: Timeline buckets, embedded as ``[count, ins, dels]`` rows.
         ticker: The biggest-commit ticker rows.
         repo_buckets: Per-bucket, per-repo commit counts.
@@ -436,10 +424,39 @@ def _script(
         total: Total commit count.
         total_ins: Total insertions.
         max_repo: The largest per-repo total, used to scale live bars.
+    """
+
+    buckets: list[Bucket]
+    ticker: list[list[object]]
+    repo_buckets: list[list[int]]
+    repo_totals: list[int]
+    start: int
+    span_ms: int
+    total: int
+    total_ins: int
+    max_repo: int
+
+
+def _script(data: _ReplayData) -> str:
+    """Build the inline ``<script>`` driving the coordinated replay animation.
+
+    Args:
+        data: The aggregated data to embed in the script.
 
     Returns:
         A complete ``<script>`` element as a string.
     """
+    (
+        buckets,
+        ticker,
+        repo_buckets,
+        repo_totals,
+        start,
+        span_ms,
+        total,
+        total_ins,
+        max_repo,
+    ) = data
     bar_rows = [[b.count, b.ins, b.dels] for b in buckets]
     return f"""<script>
 (()=>{{
@@ -531,6 +548,177 @@ onView(au,()=>{{
 </script>"""
 
 
+@dataclass(frozen=True)
+class _Stats:
+    """Headline numbers shared by several page sections."""
+
+    total: int
+    total_ins: int
+    total_dels: int
+    span_days: float
+    first_label: str
+    last_label: str
+
+
+def _header(stats: _Stats, org_label: str, n_repos: int) -> str:
+    """Render the page ``<header>`` (eyebrow, title, and subtitle).
+
+    Args:
+        stats: Headline numbers for the whole commit history.
+        org_label: Human-readable owner label shown in the eyebrow.
+        n_repos: Number of repositories in the replay.
+
+    Returns:
+        The ``<header>`` element as a string.
+    """
+    return f"""<header>
+  <div class="eyebrow">git archaeology · {_esc(org_label)} · {n_repos} repos</div>
+  <h1>{_fmt(stats.total)} commits, replayed</h1>
+  <p class="sub">Every non-merge commit across {_esc(org_label)}'s public repos,
+  {stats.first_label} → {stats.last_label}
+  ({stats.span_days:.0f} days). The data is baked into the page; a playhead sweeps it
+  back to life.</p>
+</header>"""
+
+
+def _replay_panel(stats: _Stats, buckets: list[Bucket]) -> str:
+    """Render the main replay panel with its inline bar chart.
+
+    Args:
+        stats: Headline numbers for the whole commit history.
+        buckets: Chronologically ordered timeline buckets.
+
+    Returns:
+        The replay ``<section>`` as a string.
+    """
+    span_years = stats.span_days / 365.25
+    bar_font = "ui-monospace,Menlo,monospace"
+    return f"""<section class="panel" id="replay">
+  <div class="panel-head">
+    <div class="stat"><span class="k">commits</span>
+      <span class="big r-commits">0</span></div>
+    <div class="stat"><span class="k">lines written</span>
+      <span class="big pink r-lines">+0</span></div>
+    <div class="spacer"></div>
+    <div class="stat stat-replay">
+      <button class="r-btn" type="button">\
+▶ replay {span_years:.1f} years in 30s</button>
+    </div>
+  </div>
+  <div class="panel-body">
+    <svg viewBox="0 0 760 132" width="100%" role="img"
+      aria-label="Commit activity over {stats.span_days:.0f} days; bar height is \
+lines changed; pink is mostly additions, cyan is mostly deletions">
+      <line x1="0" y1="118.5" x2="760" y2="118.5" stroke="#232936"
+        stroke-width="1"></line>
+      {_bars_svg(buckets=buckets)}
+      <line class="r-playhead" x1="0" y1="0" x2="0" y2="118"
+        stroke="#f4f6fa" stroke-width="1.5"></line>
+      <text x="2" y="130" fill="#6b7385" font-size="10"
+        font-family="{bar_font}">{stats.first_label}</text>
+      <text x="758" y="130" fill="#6b7385" font-size="10"
+        font-family="{bar_font}" text-anchor="end">{stats.last_label}</text>
+    </svg>
+    <div class="r-log-box">
+      <div class="r-log"><span class="r-log-s">&nbsp;</span>
+        <span class="r-log-i"></span><span class="r-log-d"></span></div>
+      <div class="r-log"><span class="r-log-s"></span>
+        <span class="r-log-i"></span><span class="r-log-d"></span></div>
+      <div class="r-log"><span class="r-log-s"></span>
+        <span class="r-log-i"></span><span class="r-log-d"></span></div>
+    </div>
+  </div>
+  <div class="panel-foot">All {_fmt(stats.total)} commits (merges excluded), replayed.
+  <span class="churn-ins">Pink</span> bars are mostly new code;
+  <span class="churn-dels">cyan</span>
+  bars are mostly deletion; height is lines touched (√ scale). The log shows the
+  biggest real commit subjects as the playhead passes them.
+  Total churn: +{_fmt(stats.total_ins)} / −{_fmt(stats.total_dels)}.</div>
+</section>"""
+
+
+def _repos_panel(order: list[str]) -> str:
+    """Render the per-repo live-bars panel.
+
+    Args:
+        order: Repository names in display order.
+
+    Returns:
+        The per-repo ``<section>`` as a string.
+    """
+    n_repos = len(order)
+    repo_rows = _repo_rows(order=order)
+    return f"""<section class="panel" id="repos">
+  <div class="panel-head">
+    <div class="stat"><span class="k">→ commits land per repo</span>
+      <span class="big">{n_repos} repos</span></div>
+  </div>
+  <div class="panel-body">{repo_rows}</div>
+  <div class="panel-foot">Live during the replay above — each repo's counter
+  advances as its commits land on the timeline. Canonical clone per repo
+  (branch worktrees deduplicated).</div>
+</section>"""
+
+
+def _heatmap_panel(stats: _Stats, commits: list[Commit], tz: tzinfo) -> str:
+    """Render the daily heatmap panel with its peak-day and peak-week captions.
+
+    Args:
+        stats: Headline numbers for the whole commit history.
+        commits: The commits to bucket by local day.
+        tz: Timezone used to resolve local days and weeks.
+
+    Returns:
+        The heatmap ``<section>`` as a string.
+    """
+    daily = daily_counts(commits=commits, tz=tz)
+    max_day = max(daily.values())
+    peak_day = max(daily, key=lambda d: daily[d])
+    peak_week = _peak_week(commits=commits, tz=tz)
+    n_years = len({day.year for day in daily})
+    heatmap = heatmap_svg.render(daily_counts=daily, tz=tz)
+    peak_day_label = peak_day.strftime("%b %-d, %Y")
+    return f"""<section class="panel">
+  <div class="panel-head">
+    <div class="stat"><span class="k">{n_years} years · daily</span>
+      <span class="big">{_fmt(stats.total)} commits</span></div>
+  </div>
+  <div class="panel-body hm-scroll">{heatmap}</div>
+  <div class="panel-foot">Every commit bucketed by local day. Peak day:
+  {peak_day_label} with {max_day} commits.
+  Peak week: {peak_week} commits. Hover a cell for its date.</div>
+</section>"""
+
+
+def _authors_panel(stats: _Stats, commits: list[Commit]) -> str:
+    """Render the per-author panel with the agent-authored share.
+
+    Args:
+        stats: Headline numbers for the whole commit history.
+        commits: The commits to attribute to authors.
+
+    Returns:
+        The authors ``<section>`` as a string.
+    """
+    author_totals = per_author(commits=commits)
+    ranked_authors = sorted(author_totals.items(), key=lambda kv: (-kv[1], kv[0]))
+    max_author = ranked_authors[0][1]
+    _agent, bots = split_authors(totals=author_totals)
+    bot_commits = sum(bots.values())
+    agent_pct = round((stats.total - bot_commits) / stats.total * 100)
+    author_rows = _author_rows(ranked=ranked_authors, max_count=max_author)
+    return f"""<section class="panel" id="authors">
+  <div class="panel-head">
+    <div class="stat"><span class="k">→ commits land per author</span>
+      <span class="big">{agent_pct}% agent-authored</span></div>
+  </div>
+  <div class="panel-body">{author_rows}</div>
+  <div class="panel-foot">The agent-authored commits were authored by AI coding
+  agents working under human direction and review. The other {_fmt(bot_commits)} commits
+  ({100 - agent_pct}%) are service bots: renovate, github-actions, release bots.</div>
+</section>"""
+
+
 def render(
     commits: list[Commit],
     tz: tzinfo,
@@ -560,142 +748,47 @@ def render(
 
     ordered = sorted(commits, key=lambda c: c.t)
     t0, t1 = ordered[0].t, ordered[-1].t
-    total = len(ordered)
-    total_ins = sum(c.ins for c in ordered)
-    total_dels = sum(c.dels for c in ordered)
-    span_days = (t1 - t0) / 86_400
-    width = (t1 - t0) / _N_BUCKETS
+    stats = _Stats(
+        total=len(ordered),
+        total_ins=sum(c.ins for c in ordered),
+        total_dels=sum(c.dels for c in ordered),
+        span_days=(t1 - t0) / 86_400,
+        first_label=_date_label(timestamp=t0, tz=tz),
+        last_label=_date_label(timestamp=t1, tz=tz),
+    )
 
-    buckets = bucketize(commits=ordered, n_buckets=_N_BUCKETS)
     order = _repo_order(commits=ordered)
     repo_total_map = per_repo(commits=ordered)
     repo_totals = [repo_total_map[name] for name in order]
-    max_repo = max(repo_totals)
-    n_repos = len(order)
-
-    daily = daily_counts(commits=ordered, tz=tz)
-    max_day = max(daily.values())
-    peak_day = max(daily, key=lambda d: daily[d])
-    peak_week = _peak_week(commits=ordered, tz=tz)
-    n_years = len({day.year for day in daily})
-
-    author_totals = per_author(commits=ordered)
-    ranked_authors = sorted(author_totals.items(), key=lambda kv: (-kv[1], kv[0]))
-    max_author = ranked_authors[0][1]
-    _agent, bots = split_authors(totals=author_totals)
-    bot_commits = sum(bots.values())
-    agent_pct = round((total - bot_commits) / total * 100)
-
-    first_label = _date_label(timestamp=t0, tz=tz)
-    last_label = _date_label(timestamp=t1, tz=tz)
-    span_years = span_days / 365.25
-
-    heatmap = heatmap_svg.render(daily_counts=daily, tz=tz)
-    repo_rows = _repo_rows(order=order)
-    author_rows = _author_rows(ranked=ranked_authors, max_count=max_author)
-    peak_day_label = peak_day.strftime("%b %-d, %Y")
-    bar_font = "ui-monospace,Menlo,monospace"
-
-    body = f"""<div class="wrap">
-<header>
-  <div class="eyebrow">git archaeology · {_esc(org_label)} · {n_repos} repos</div>
-  <h1>{_fmt(total)} commits, replayed</h1>
-  <p class="sub">Every non-merge commit across {_esc(org_label)}'s public repos,
-  {first_label} → {last_label}
-  ({span_days:.0f} days). The data is baked into the page; a playhead sweeps it
-  back to life.</p>
-</header>
-
-<section class="panel" id="replay">
-  <div class="panel-head">
-    <div class="stat"><span class="k">commits</span>
-      <span class="big r-commits">0</span></div>
-    <div class="stat"><span class="k">lines written</span>
-      <span class="big pink r-lines">+0</span></div>
-    <div class="spacer"></div>
-    <div class="stat stat-replay">
-      <button class="r-btn" type="button">\
-▶ replay {span_years:.1f} years in 30s</button>
-    </div>
-  </div>
-  <div class="panel-body">
-    <svg viewBox="0 0 760 132" width="100%" role="img"
-      aria-label="Commit activity over {span_days:.0f} days; bar height is \
-lines changed; pink is mostly additions, cyan is mostly deletions">
-      <line x1="0" y1="118.5" x2="760" y2="118.5" stroke="#232936"
-        stroke-width="1"></line>
-      {_bars_svg(buckets=buckets)}
-      <line class="r-playhead" x1="0" y1="0" x2="0" y2="118"
-        stroke="#f4f6fa" stroke-width="1.5"></line>
-      <text x="2" y="130" fill="#6b7385" font-size="10"
-        font-family="{bar_font}">{first_label}</text>
-      <text x="758" y="130" fill="#6b7385" font-size="10"
-        font-family="{bar_font}" text-anchor="end">{last_label}</text>
-    </svg>
-    <div class="r-log-box">
-      <div class="r-log"><span class="r-log-s">&nbsp;</span>
-        <span class="r-log-i"></span><span class="r-log-d"></span></div>
-      <div class="r-log"><span class="r-log-s"></span>
-        <span class="r-log-i"></span><span class="r-log-d"></span></div>
-      <div class="r-log"><span class="r-log-s"></span>
-        <span class="r-log-i"></span><span class="r-log-d"></span></div>
-    </div>
-  </div>
-  <div class="panel-foot">All {_fmt(total)} commits (merges excluded), replayed.
-  <span class="churn-ins">Pink</span> bars are mostly new code;
-  <span class="churn-dels">cyan</span>
-  bars are mostly deletion; height is lines touched (√ scale). The log shows the
-  biggest real commit subjects as the playhead passes them.
-  Total churn: +{_fmt(total_ins)} / −{_fmt(total_dels)}.</div>
-</section>
-
-<section class="panel" id="repos">
-  <div class="panel-head">
-    <div class="stat"><span class="k">→ commits land per repo</span>
-      <span class="big">{n_repos} repos</span></div>
-  </div>
-  <div class="panel-body">{repo_rows}</div>
-  <div class="panel-foot">Live during the replay above — each repo's counter
-  advances as its commits land on the timeline. Canonical clone per repo
-  (branch worktrees deduplicated).</div>
-</section>
-
-<section class="panel">
-  <div class="panel-head">
-    <div class="stat"><span class="k">{n_years} years · daily</span>
-      <span class="big">{_fmt(total)} commits</span></div>
-  </div>
-  <div class="panel-body hm-scroll">{heatmap}</div>
-  <div class="panel-foot">Every commit bucketed by local day. Peak day:
-  {peak_day_label} with {max_day} commits.
-  Peak week: {peak_week} commits. Hover a cell for its date.</div>
-</section>
-
-<section class="panel" id="authors">
-  <div class="panel-head">
-    <div class="stat"><span class="k">→ commits land per author</span>
-      <span class="big">{agent_pct}% agent-authored</span></div>
-  </div>
-  <div class="panel-body">{author_rows}</div>
-  <div class="panel-foot">The agent-authored commits were authored by AI coding
-  agents working under human direction and review. The other {_fmt(bot_commits)} commits
-  ({100 - agent_pct}%) are service bots: renovate, github-actions, release bots.</div>
-</section>
-
-<footer class="stamp">data as of {last_label}</footer>
-</div>"""
-
-    script = _script(
-        buckets=buckets,
+    data = _ReplayData(
+        buckets=bucketize(commits=ordered, n_buckets=_N_BUCKETS),
         ticker=_ticker(commits=ordered, start=t0),
-        repo_buckets=_repo_buckets(commits=ordered, order=order, start=t0, width=width),
+        repo_buckets=_repo_buckets(
+            commits=ordered,
+            order=order,
+            start=t0,
+            width=(t1 - t0) / _N_BUCKETS,
+        ),
         repo_totals=repo_totals,
         start=t0,
         span_ms=(t1 - t0) * 1000,
-        total=total,
-        total_ins=total_ins,
-        max_repo=max_repo,
+        total=stats.total,
+        total_ins=stats.total_ins,
+        max_repo=max(repo_totals),
     )
+
+    body = "\n\n".join(
+        (
+            '<div class="wrap">\n'
+            + _header(stats=stats, org_label=org_label, n_repos=len(order)),
+            _replay_panel(stats=stats, buckets=data.buckets),
+            _repos_panel(order=order),
+            _heatmap_panel(stats=stats, commits=ordered, tz=tz),
+            _authors_panel(stats=stats, commits=ordered),
+            f'<footer class="stamp">data as of {stats.last_label}</footer>\n</div>',
+        )
+    )
+    script = _script(data)
 
     return f"""<!DOCTYPE html>
 <html lang="en">

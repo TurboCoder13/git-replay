@@ -7,8 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self
 
-import pytest
-from assertpy import assert_that
+import pytest  # pylint: disable=import-error
+from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay import fetch
 from git_replay.fetch import _PER_PAGE, _get_json, _run

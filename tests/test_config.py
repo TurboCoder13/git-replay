@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-from assertpy import assert_that
+import pytest  # pylint: disable=import-error
+from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay.config import Config, load_config
 

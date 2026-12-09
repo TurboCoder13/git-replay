@@ -6,8 +6,8 @@ import threading
 import time
 from pathlib import Path
 
-import pytest
-from assertpy import assert_that
+import pytest  # pylint: disable=import-error
+from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay import cli
 from git_replay.cli import _fetch, _pinned_repo_names

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+import pytest  # pylint: disable=import-error
 
 
 # pytest.fixture reads as untyped under lintro's dependency-free mypy env

@@ -21,12 +21,12 @@ concurrency:
 jobs:
   security-audit:
     # yamllint disable-line rule:line-length
-    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-security-audit.yml@aaa960d8bfa543e532830c53e5446372c8e80c7e # v0.84.1
+    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-security-audit.yml@f036fe81da14f3171288374521514051fe78ea67 # v0.119.1
     with:
-      tooling-ref: 'aaa960d8bfa543e532830c53e5446372c8e80c7e' # v0.84.1
+      tooling-ref: 'f036fe81da14f3171288374521514051fe78ea67' # v0.119.1
       runner-image: ubuntu-26.04
       upload-comment-artifact: ${{ github.event_name == 'pull_request' }}
-      egress-policy: audit # TEMP: lgtm-hq/lgtm-ci#1207
+      egress-policy: block
       egress-preset: quality
     permissions:
       # read: checkout lockfiles and manifests for OSV scanning
@@ -41,11 +41,11 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     # yamllint disable-line rule:line-length
-    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-publish-security-audit-comment.yml@aaa960d8bfa543e532830c53e5446372c8e80c7e # v0.84.1
+    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-publish-security-audit-comment.yml@f036fe81da14f3171288374521514051fe78ea67 # v0.119.1
     with:
-      tooling-ref: 'aaa960d8bfa543e532830c53e5446372c8e80c7e' # v0.84.1
-      egress-policy: audit # TEMP: lgtm-hq/lgtm-ci#1207
-      egress-preset: github-tooling
+      tooling-ref: 'f036fe81da14f3171288374521514051fe78ea67' # v0.119.1
+      egress-policy: block
+      egress-preset: github-minimal
     permissions:
       # read: checkout repository for comment generation
       contents: read

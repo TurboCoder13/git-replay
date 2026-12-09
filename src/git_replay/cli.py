@@ -85,17 +85,18 @@ def _run_tasks(tasks: list[Callable[[], Path | None]]) -> list[Path]:
             siblings have completed.
     """
     written: list[Path] = []
-    error: Exception | None = None
+    error: BaseException | None = None
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=_FETCH_WORKERS,
     ) as pool:
         futures = [pool.submit(task) for task in tasks]
         for future in concurrent.futures.as_completed(futures):
-            try:
-                result = future.result()
-            except Exception as exc:  # noqa: BLE001 - drain siblings, re-raise below
+            exc = future.exception()
+            if exc is not None:
+                # Drain the siblings first; the first failure is re-raised below.
                 error = error or exc
                 continue
+            result = future.result()
             if result is not None:
                 written.append(result)
     if error is not None:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from assertpy import assert_that
+from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay.render.palette import PLASMA, lerp, plasma
 

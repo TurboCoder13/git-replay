@@ -23,6 +23,7 @@ import math
 from dataclasses import dataclass
 
 from git_replay.aggregate import Bucket
+from git_replay.render._bars import occupied, peak_churn_root
 from git_replay.render.palette import lerp
 from git_replay.render.theme import DARK, Theme
 
@@ -129,17 +130,9 @@ def _render_bars(
     if not n_buckets:
         return []
     slot = _WIDTH / n_buckets
-    max_churn = (
-        max(
-            (math.sqrt(bucket.ins + bucket.dels) for bucket in buckets if bucket.count),
-            default=0.0,
-        )
-        or 1.0
-    )
+    max_churn = peak_churn_root(buckets)
     rects: list[str] = []
-    for index, bucket in enumerate(buckets):
-        if not bucket.count:
-            continue
+    for index, bucket in occupied(buckets):
         height = _bar_height(churn=bucket.ins + bucket.dels, max_churn=max_churn)
         x = index * slot
         y = _BASELINE - height

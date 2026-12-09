@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, date
 
-import pytest
-from assertpy import assert_that
+import pytest  # pylint: disable=import-error
+from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay.aggregate import (
     Bucket,

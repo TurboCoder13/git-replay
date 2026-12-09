@@ -12,6 +12,8 @@ GitHub profile README. Input is the ``dict[str, int]`` produced by
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from git_replay.render.theme import DARK, Theme
 
 # Categorical palette — CVD-validated order. Do NOT reorder: row i takes
@@ -70,41 +72,128 @@ def _truncate(name: str) -> str:
     return name[: _NAME_MAX_CHARS - 1] + "…"
 
 
+class _Row(NamedTuple):
+    """One rendered row: a repo (or the fold) with its bar colour."""
+
+    position: int
+    label: str
+    value: int
+    color: str
+    is_fold: bool
+
+
+class _Plan(NamedTuple):
+    """The rows to draw plus the counts that shape the title and aria text."""
+
+    rows: list[_Row]
+    shown: int
+    n_pinned: int
+    n_folded: int
+
+
+def _plan_rows(
+    per_repo: dict[str, int],
+    top_n: int,
+    pinned: tuple[str, ...],
+    theme: Theme,
+) -> _Plan:
+    """Decide which repos get their own row and which fold into one.
+
+    Args:
+        per_repo: Mapping of repository name to commit count.
+        top_n: Number of repositories to show individually before folding.
+        pinned: Repository names that are never folded.
+        theme: Colour theme supplying the categorical and fold colours.
+
+    Returns:
+        The ordered rows (top-N, then pinned extras, then the fold row) and the
+        counts of top-N, pinned-extra, and folded repositories.
+    """
+    ranked = sorted(per_repo.items(), key=lambda kv: (-kv[1], kv[0]))
+    head = ranked[:top_n]
+    tail = ranked[top_n:]
+
+    pinned_set = set(pinned)
+    pinned_rows = [(name, count) for name, count in tail if name in pinned_set]
+    fold_tail = [(name, count) for name, count in tail if name not in pinned_set]
+
+    palette = theme.categorical
+    rows = [
+        _Row(
+            position=i,
+            label=name,
+            value=count,
+            color=palette[i] if i < len(palette) else theme.fold,
+            is_fold=False,
+        )
+        for i, (name, count) in enumerate(head + pinned_rows)
+    ]
+    if fold_tail:
+        fold_total = sum(count for _, count in fold_tail)
+        rows.append(
+            _Row(
+                position=len(rows),
+                label=_FOLD_LABEL,
+                value=fold_total,
+                color=theme.fold,
+                is_fold=True,
+            )
+        )
+    return _Plan(rows, len(head), len(pinned_rows), len(fold_tail))
+
+
+def _titles(plan: _Plan) -> tuple[str, str]:
+    """Build the header subtitle and the SVG aria-label for a plan.
+
+    Args:
+        plan: The row plan produced by :func:`_plan_rows`.
+
+    Returns:
+        A ``(subtitle, aria_label)`` pair.
+    """
+    subtitle = f"top {plan.shown}"
+    aria = "Commits per repository"
+    if plan.n_pinned:
+        subtitle += f" + {plan.n_pinned} pinned"
+        aria += f", plus {plan.n_pinned} pinned"
+    if plan.n_folded:
+        subtitle += f" + {plan.n_folded} more"
+        aria += (
+            f", top {plan.shown} with the remaining {plan.n_folded} "
+            "folded into everything else"
+        )
+    return subtitle, aria
+
+
 def _row_svg(
     *,
-    index: int,
-    label: str,
-    value: int,
-    color: str,
+    row: _Row,
     y_center: float,
     bar_h: float,
     max_value: int,
-    is_fold: bool,
     theme: Theme,
 ) -> str:
     """Render one repo (or fold) row as an SVG group.
 
     Args:
-        index: Zero-based row index within the rendered rows.
-        label: Display label (already the raw name; truncation applied here).
-        value: Commit count driving the bar width and count text.
-        color: Bar fill color.
+        row: The row to draw: position, raw label (truncation applied here), commit
+            count driving the bar width and count text, bar fill colour, and
+            whether it is the folded "everything else" row.
         y_center: Vertical center of the row in user units.
         bar_h: Bar height in user units.
         max_value: Largest value across rendered rows, used to scale bars.
-        is_fold: Whether this is the folded "everything else" row.
         theme: Colour theme supplying name, track, and count fills.
 
     Returns:
         An SVG ``<g>`` fragment for the row.
     """
-    display = _FOLD_LABEL if is_fold else _truncate(label)
-    frac = 0.0 if max_value <= 0 else value / max_value
-    bar_w = max(_MIN_BAR_W, frac * _BAR_MAX_W) if value > 0 else 0.0
+    display = _FOLD_LABEL if row.is_fold else _truncate(row.label)
+    frac = 0.0 if max_value <= 0 else row.value / max_value
+    bar_w = max(_MIN_BAR_W, frac * _BAR_MAX_W) if row.value > 0 else 0.0
     bar_y = y_center - bar_h / 2
     baseline = y_center + 4.0
-    classes = "repo-row fold" if is_fold else "repo-row"
-    tooltip = f"{_esc(label)}: {value}"
+    classes = "repo-row fold" if row.is_fold else "repo-row"
+    tooltip = f"{_esc(row.label)}: {row.value}"
     return (
         f'<g class="{classes}">'
         f"<title>{tooltip}</title>"
@@ -114,12 +203,12 @@ def _row_svg(
         f'<rect class="track" x="{_BAR_X:.1f}" y="{bar_y:.1f}" '
         f'width="{_BAR_MAX_W:.1f}" height="{bar_h:.1f}" rx="4" '
         f'fill="{theme.track}"/>'
-        f'<rect class="bar" data-i="{index}" x="{_BAR_X:.1f}" '
+        f'<rect class="bar" data-i="{row.position}" x="{_BAR_X:.1f}" '
         f'y="{bar_y:.1f}" width="{bar_w:.1f}" height="{bar_h:.1f}" rx="4" '
-        f'fill="{color}"/>'
+        f'fill="{row.color}"/>'
         f'<text class="count" x="{_COUNT_RIGHT:.1f}" y="{baseline:.1f}" '
         f'text-anchor="end" fill="{theme.value}" font-size="13" '
-        f'font-family="{_MONO}">{value}</text>'
+        f'font-family="{_MONO}">{row.value}</text>'
         f"</g>"
     )
 
@@ -167,58 +256,23 @@ def render(
     if top_n < 1:
         raise ValueError("top_n must be a positive integer")
 
-    ranked = sorted(per_repo.items(), key=lambda kv: (-kv[1], kv[0]))
-    head = ranked[:top_n]
-    tail = ranked[top_n:]
-
-    pinned_set = set(pinned)
-    pinned_rows = [(name, count) for name, count in tail if name in pinned_set]
-    fold_tail = [(name, count) for name, count in tail if name not in pinned_set]
-
-    palette = theme.categorical
-    individual = head + pinned_rows
-    rows: list[tuple[str, int, str, bool]] = [
-        (name, count, palette[i] if i < len(palette) else theme.fold, False)
-        for i, (name, count) in enumerate(individual)
-    ]
-    if fold_tail:
-        fold_total = sum(count for _, count in fold_tail)
-        rows.append((_FOLD_LABEL, fold_total, theme.fold, True))
-
-    max_value = max((count for _, count, _, _ in rows), default=0)
-    n_rows = len(rows)
+    plan = _plan_rows(per_repo=per_repo, top_n=top_n, pinned=pinned, theme=theme)
+    max_value = max((row.value for row in plan.rows), default=0)
+    n_rows = len(plan.rows)
     row_h = (_ROWS_BOTTOM - _ROWS_TOP) / n_rows if n_rows else 0.0
     bar_h = min(_BAR_MAX_H, row_h * 0.55) if n_rows else 0.0
 
     row_svgs = [
         _row_svg(
-            index=i,
-            label=label,
-            value=value,
-            color=color,
-            y_center=_ROWS_TOP + (i + 0.5) * row_h,
+            row=row,
+            y_center=_ROWS_TOP + (row.position + 0.5) * row_h,
             bar_h=bar_h,
             max_value=max_value,
-            is_fold=is_fold,
             theme=theme,
         )
-        for i, (label, value, color, is_fold) in enumerate(rows)
+        for row in plan.rows
     ]
-
-    shown = len(head)
-    subtitle = f"top {shown}"
-    if pinned_rows:
-        subtitle += f" + {len(pinned_rows)} pinned"
-    if fold_tail:
-        subtitle += f" + {len(fold_tail)} more"
-    aria = "Commits per repository"
-    if pinned_rows:
-        aria += f", plus {len(pinned_rows)} pinned"
-    if fold_tail:
-        aria += (
-            f", top {shown} with the remaining {len(fold_tail)} "
-            "folded into everything else"
-        )
+    subtitle, aria = _titles(plan)
 
     height = _HEIGHT + (_STAMP_BAND if data_as_of is not None else 0.0)
     stamp = ""

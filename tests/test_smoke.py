@@ -1,6 +1,6 @@
 """Smoke test: the package imports and carries a version."""
 
-from assertpy import assert_that
+from assertpy import assert_that  # pylint: disable=import-error
 
 import git_replay
 

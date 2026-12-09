@@ -34,7 +34,7 @@ _CATEGORICAL: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
-class Theme:
+class Theme:  # pylint: disable=too-many-instance-attributes
     """A named colour palette threaded through every SVG renderer.
 
     Attributes:

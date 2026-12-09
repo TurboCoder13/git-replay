@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from assertpy import assert_that
+from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay.manifest import MANIFEST_NAME, load_manifest, save_manifest
 

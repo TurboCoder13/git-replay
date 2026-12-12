@@ -23,7 +23,7 @@ jobs:
   #                                  test / Aggregate Python Results
   test:
     # yamllint disable-line rule:line-length
-    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-test-python.yml@3323bedd7965d9e7bf5f3867d6a5ceca45534129 # v0.120.0
+    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-test-python.yml@68cbc1bae09911df48d3e67e060d2bbfdd44d8c9 # v0.121.1
     with:
       publish-test-summary: false
       python-versions: '3.11,3.12,3.13'
@@ -38,7 +38,7 @@ jobs:
       # results overwrite the other's.
       artifact-prefix: compat
       runner-image: ubuntu-26.04
-      tooling-ref: '3323bedd7965d9e7bf5f3867d6a5ceca45534129' # v0.120.0
+      tooling-ref: '68cbc1bae09911df48d3e67e060d2bbfdd44d8c9' # v0.121.1
       egress-policy: block
       egress-preset: pypi
     permissions:
@@ -54,7 +54,7 @@ jobs:
   # Org ruleset (checks-git-replay): test-coverage / Python Coverage
   test-coverage:
     # yamllint disable-line rule:line-length
-    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-test-python.yml@3323bedd7965d9e7bf5f3867d6a5ceca45534129 # v0.120.0
+    uses: lgtm-hq/lgtm-ci/.github/workflows/reusable-test-python.yml@68cbc1bae09911df48d3e67e060d2bbfdd44d8c9 # v0.121.1
     with:
       publish-test-summary: true
       python-version: '3.13'
@@ -69,7 +69,7 @@ jobs:
       job-name: Python Coverage
       artifact-prefix: coverage
       runner-image: ubuntu-26.04
-      tooling-ref: '3323bedd7965d9e7bf5f3867d6a5ceca45534129' # v0.120.0
+      tooling-ref: '68cbc1bae09911df48d3e67e060d2bbfdd44d8c9' # v0.121.1
       egress-policy: block
       egress-preset: pypi
     permissions:

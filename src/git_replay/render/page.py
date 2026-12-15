@@ -46,6 +46,7 @@ from git_replay.model import Commit
 from git_replay.render import heatmap_svg
 from git_replay.render._bars import occupied, peak_churn_root
 from git_replay.render.palette import lerp
+from git_replay.render.theme import DARK
 
 _N_BUCKETS = 240
 _DURATION_MS = 30_000
@@ -64,24 +65,9 @@ _CYAN = (34, 211, 238)
 _PINK = (244, 114, 182)
 _ZERO_CHURN_FILL = "rgb(60,66,80)"
 
-# Categorical palette — CVD-validated order against the #10131a surface, shared
-# with the static repo/author widgets. Row i takes _CATEGORICAL[i]; any overflow
-# takes _TAIL.
-_CATEGORICAL: tuple[str, ...] = (
-    "#db2777",
-    "#0891b2",
-    "#d97706",
-    "#7c3aed",
-    "#65a30d",
-    "#2563eb",
-    "#ea580c",
-    "#059669",
-    "#dc2626",
-)
-_TAIL = "#475569"
 _BAR_STYLE = "\n".join(
     f".bar-color-{index} {{ background:{color}; }}"
-    for index, color in enumerate((*_CATEGORICAL, _TAIL))
+    for index, color in enumerate((*DARK.categorical, DARK.fold))
 )
 
 _MONO = "ui-monospace,SFMono-Regular,Menlo,monospace"
@@ -361,7 +347,7 @@ def _repo_rows(order: list[str]) -> str:
     """
     rows = []
     for index, name in enumerate(order):
-        color_index = min(index, len(_CATEGORICAL))
+        color_index = min(index, len(DARK.categorical))
         rows.append(
             f'<div class="au-row"><span class="au-name">{_esc(name)}</span>'
             f'<span class="au-track"><span '
@@ -383,7 +369,7 @@ def _author_rows(ranked: list[tuple[str, int]], max_count: int) -> str:
     """
     rows = []
     for index, (name, count) in enumerate(ranked):
-        color_index = min(index, len(_CATEGORICAL))
+        color_index = min(index, len(DARK.categorical))
         width = count / max_count * 100 if max_count else 0.0
         rows.append(
             f'<div class="au-row"><span class="au-name">{_esc(name)}</span>'

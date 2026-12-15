@@ -10,6 +10,7 @@ from assertpy import assert_that  # pylint: disable=import-error
 
 from git_replay.model import Commit
 from git_replay.render import page
+from git_replay.render.theme import DARK
 
 _SNAPSHOT = Path(__file__).parent / "fixtures" / "page.html"
 
@@ -121,18 +122,10 @@ def test_render_preserves_palette_order_and_overflow_color_in_both_panels() -> N
         for index in range(11)
     ]
     html = page.render(commits=commits, tz=UTC)
-    colors = (
-        "#db2777",
-        "#0891b2",
-        "#d97706",
-        "#7c3aed",
-        "#65a30d",
-        "#2563eb",
-        "#ea580c",
-        "#059669",
-        "#dc2626",
+    assert_that(" ".join(DARK.categorical)).is_equal_to(
+        "#db2777 #0891b2 #d97706 #7c3aed #65a30d #2563eb #ea580c #059669 #dc2626"
     )
-    for index, color in enumerate(colors):
+    for index, color in enumerate(DARK.categorical):
         assert_that(html).contains(f".bar-color-{index} {{ background:{color}; }}")
         assert_that(html.count(f'class="au-bar rp-bar bar-color-{index}"')).is_equal_to(
             1

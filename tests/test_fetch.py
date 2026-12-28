@@ -212,6 +212,8 @@ def test_dump_log_clones_and_writes(
         calls.append(args)
         if "clone" in args:
             return ""
+        if "for-each-ref" in args:
+            return "abc123 commit\trefs/heads/main\n"
         return "@1700000000\tEitel\tinitial\n1\t0\tREADME.md\n"
 
     monkeypatch.setattr(fetch, "_run", fake_run)
@@ -229,10 +231,26 @@ def test_dump_log_clones_and_writes(
     clone_args = calls[0]
     assert_that(clone_args).contains("--filter=blob:none")
     assert_that(clone_args).contains("--bare")
-    log_args = calls[1]
+    log_args = calls[2]
     assert_that(log_args).contains("--no-merges")
     assert_that(log_args).contains("--numstat")
     assert_that(log_args).contains("--format=@%at%x09%an%x09%s")
+
+
+def test_dump_log_writes_empty_log_for_repo_without_commits(tmp_path: Path) -> None:
+    """A repository without commits gets an empty log instead of failing the run."""
+    origin = tmp_path / "empty.git"
+    _run(["git", "init", "--bare", "--quiet", str(origin)])
+    repo = Repo(
+        owner="lgtm-hq",
+        name="empty",
+        clone_url=str(origin),
+        default_branch="main",
+    )
+
+    out_file = fetch.dump_log(repo=repo, out_dir=tmp_path / "logs")
+
+    assert_that(out_file.read_text(encoding="utf-8")).is_empty()
 
 
 def test_get_json_rejects_non_https() -> None:

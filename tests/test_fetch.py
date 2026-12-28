@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self
@@ -241,10 +240,7 @@ def test_dump_log_clones_and_writes(
 def test_dump_log_writes_empty_log_for_repo_without_commits(tmp_path: Path) -> None:
     """A repository without commits gets an empty log instead of failing the run."""
     origin = tmp_path / "empty.git"
-    subprocess.run(
-        ["git", "init", "--bare", "--quiet", str(origin)],
-        check=True,
-    )
+    _run(["git", "init", "--bare", "--quiet", str(origin)])
     repo = Repo(
         owner="lgtm-hq",
         name="empty",

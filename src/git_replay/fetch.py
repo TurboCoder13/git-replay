@@ -268,7 +268,7 @@ def dump_log(repo: Repo, out_dir: str | Path) -> Path:
 
     The repository is cloned as a blobless bare mirror, then a merge-free log is
     written in the ``@<unix-time>\\t<author>\\t<subject>`` format followed by
-    per-commit ``--numstat`` lines.
+    per-commit ``--numstat`` lines. A repository without commits gets an empty log.
 
     Args:
         repo: The repository to extract.
@@ -292,17 +292,24 @@ def dump_log(repo: Repo, out_dir: str | Path) -> Path:
                 str(clone_dir),
             ],
         )
-        log = _run(
-            args=[
-                "git",
-                f"--git-dir={clone_dir}",
-                "log",
-                "--no-merges",
-                "--date=unix",
-                f"--format={_LOG_FORMAT}",
-                "--numstat",
-            ],
+        # A repository without commits has no refs, and ``git log`` exits 128 on
+        # it. It has nothing to replay, so its log is empty.
+        refs = _run(
+            args=["git", f"--git-dir={clone_dir}", "for-each-ref", "--count=1"],
         )
+        log = ""
+        if refs.strip():
+            log = _run(
+                args=[
+                    "git",
+                    f"--git-dir={clone_dir}",
+                    "log",
+                    "--no-merges",
+                    "--date=unix",
+                    f"--format={_LOG_FORMAT}",
+                    "--numstat",
+                ],
+            )
     log_file.write_text(log, encoding="utf-8")
     return log_file
 
